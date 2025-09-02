@@ -1,107 +1,70 @@
-import { asynchandler } from "../utils/asynchandeler.js";
-import { apierror } from "../utils/apierror.js";
-import { apiresponse } from "../utils/apiresponse.js";
-import { USER } from "../models/videocall.model.js";
- 
+import { asyncHandler } from "../utils/asynchandeler.js";
+
+
+export const createCall = asyncHandler(async (req, res) => {
+  const { callId, offer } = req.body;
+  if (!callId || !offer) throw new ApiError(400, "callId and offer required");
+
+  let call = await VideoCall.findOne({ callId });
+  if (!call) {
+    call = new VideoCall({ callId, offer, iceCandidates: [] });
+  } else {
+    call.offer = offer;
+  }
+  await call.save();
+
+  return res.status(201).json({ success: true, call });
+});
 
 
 
 
+export const callOffer = asyncHandler(async (req, res) => {
+const callId = req.params.callId;
+const call = await VideoCall.findOne({ callId }).select("offer");
+if (call && call.offer) return res.json({ offer: call.offer });
+return res.status(404).json({ error: "Offer not found" });
+});
 
 
+export const sendAnswer = asyncHandler(async (req, res) => {
+const { callId, answer } = req.body;
+if (!callId || !answer) throw new ApiError(400, "callId and answer required");
 
-//create  call offer 
-const createCall = asynchandler(async(req,res)=>{
-    const{callId,offer } = req.body;
-    console.log("Request Body:", req.body);
-    
-    
-    let call = await USER.findOne({callId});
-    if (!call) {
-         call = new USER({callId,offer,iceCandidates:[]})
-        
-    }else{
-        call.offer = offer;
-    }
-    await call.save();
-    
-    
-    
-    return res
-    .status(201)
-    .json(new apiresponse(200,call,"call create sucessfully"))
-    
-    })
-    
-    //get offer by call id
-    const callOffer = asynchandler(async(req,res)=>{
-        const{callId}=req.params.callId;
-        console.log("Looking for callId:", callId);
-        const call =await USER.findOne({callId:req.params.callId}).select("offer");
-        if(call && call?.offer){
-            res.json({offer:call.offer});
-        }else {
-            res.status(404).json({ error: "Offer not found" });
-          }
-    });
-    
-    //send answer
-    const sendAnswer = asynchandler(async(req,res)=>{
-     const {callId ,answer} =req.body;
-     let call = await USER.findOne({callId});
-     if(call){
-        call.answer=answer;
-        await call.save();
-    
-       
-        
-        res.json({success:true})
-     } else{
-        throw new apierror(404,"call not found");
-     }
-    })
-    
-    //get answer
-    const getAnswer = asynchandler(async(req,res)=>{
-        const call = await USER.findOne({callId:req.params.callId}).select("answer")
-        if(call?.answer){
-             res.json({answer:call.answer})
-        }else{
-            res.status(404).json({ error: "answer not found" });
-        }
-    })
-    
-    //send iceCANdidate
-    const sendIce = asynchandler(async(req,res)=>{
-    const{callId,candidate}=req.body;
-    let call = await USER.findOneAndUpdate(
-        {callId},
-        {$push:{iceCandidates :candidate}},
-        {new:true}
-    )
-    if(call){
-    
-        
-    res.json({success:true})
-    }else{
-        res.status(404).json({ error: "Call not found" });
-    }
-    })
-    
-    //get icecandidate
-    const getice = asynchandler(async(req,res)=>{
-        const call = await USER.findOne({callId:req.params.callId}).select("iceCandidates")
-        
-            res.json({iceCandidates:call?.iceCandidates ||[]});
-    
-    })
 
-    export{
-        createCall,
-        callOffer,
-        getAnswer,
-        sendAnswer,
-        getice,
-        sendIce
-    } 
-    
+const call = await VideoCall.findOne({ callId });
+if (!call) throw new ApiError(404, "Call not found");
+call.answer = answer;
+await call.save();
+return res.json({ success: true });
+});
+
+
+export const getAnswer = asyncHandler(async (req, res) => {
+const callId = req.params.callId;
+const call = await VideoCall.findOne({ callId }).select("answer");
+if (call && call.answer) return res.json({ answer: call.answer });
+return res.status(404).json({ error: "Answer not found" });
+});
+
+
+export const sendIce = asyncHandler(async (req, res) => {
+const { callId, candidate } = req.body;
+if (!callId || !candidate) throw new ApiError(400, "callId and candidate required");
+
+
+const call = await VideoCall.findOneAndUpdate(
+{ callId },
+{ $push: { iceCandidates: candidate } },
+{ new: true, upsert: true }
+);
+return res.json({ success: true });
+});
+
+
+export const getIce = asyncHandler(async (req, res) => {
+const callId = req.params.callId;
+const call = await VideoCall.findOne({ callId }).select("iceCandidates");
+return res.json({ iceCandidates: call?.iceCandidates || [] });
+});
+

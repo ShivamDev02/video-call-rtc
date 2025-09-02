@@ -1,24 +1,17 @@
 import jwt from "jsonwebtoken";
-import {apierror} from "../utils/apierror.js";
-import {asynchandler} from "../utils/asynchandeler.js";
+import { ApiError } from "../utils/apierror.js";
 
 
-export const verifyJwt = asynchandler(async(req , res , next)=>{
-    const token = req.header("Authorization")?.replace("Bearer ", ""); 
+export const verifyJwt = (req, res, next) => {
+const token = req.header("Authorization")?.replace("Bearer ", "");
+if (!token) return next(new ApiError(401, "Unauthorized - token missing"));
 
 
-    if(!token){
-        throw  new apierror(401,"Unauthorised-token missing");
-    }
-
-//decode the token
-    try {
-        const decodedToken =jwt.verify(token ,process.env.JWT_ACCESS_TOKEN_SECRET).trim(); // here correction of .trim()
-        
-        req.user = decodedToken;
-        next();
-    } catch (error) {
-        console.error("JWT Verification Error:", error);
-        throw new apierror(401,error?.message || "INVALID");
-    }
-})
+try {
+const payload = jwt.verify(token, process.env.JWT_ACCESS_TOKEN_SECRET);
+req.user = payload; // contains sub, email, iat, exp
+next();
+} catch (err) {
+next(new ApiError(401, err.message || "Invalid token"));
+}
+}

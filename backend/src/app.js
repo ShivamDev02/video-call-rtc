@@ -1,111 +1,66 @@
-import express from "express"
-import cors from "cors"
-import {createServer} from "http";
-import { WebSocketServer } from "ws";
-import  dotenv  from "dotenv";
-dotenv.config({
-    path:"./.env"
-}
-);
+import express from "express";
+import cors from "cors";
+import { createServer } from "http";
+import { Server as SocketIOServer } from "socket.io";
+import dotenv from "dotenv";
+import authRoutes from "./routes/auth.route.js";
+import videocallRoutes from "./routes/videocall.routes.js";
+import { verifyJwt } from "./middlewares/auth.middlewares.js";
+import jwt from "jsonwebtoken";
 
 
-const app =express()
-const server= createServer(app);
+dotenv.config();
+
+
+const app = express();
+const server = createServer(app);
+
 
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
-app.use(
-    cors({
-        origin:process.env.CORS_ORIGIN,
-        credentials:true
-})
-)
-
-//websocket server
-const wss = new WebSocketServer({server});
-
-const rooms = new Map();
-
-wss.on("connection",(ws) =>{
-    console.log("New Web socket server ");
-    
-
-       ws.on("message",(message)=>{
-        try{
-        const data = JSON.parse(message);
-
-        if(data.type === "join-room"){
-            const {roomId}= data;
-            if(!rooms.has(roomId)){
-                rooms.set(roomId,new Set());
-            }
-            rooms.get(roomId).add(ws);
-            console.log(`user joined room ${roomId}`);
-            
-        }
-
-        if(data.type === "send-offer"){
-            const {roomId,offer} =data;
-            broadCasteToRoom(roomId,JSON.stringify({type:"receive-offer",offer}));
-        }
-
-        if(data.type === "send-ice"){
-            const{roomId,candidate} = data;
-            broadCasteToRoom(roomId,JSON.stringify({type:"receive-ice",candidate}));
-
-        }
-
-        if(data.type === "send-answer"){
-            const {roomId,answer}=data;
-            broadCasteToRoom(roomId,JSON.stringify({type:"receive-answer",answer}));
-        }
-    }catch(error){
-        console.error(" Error processing message:", error);
-    }
-       });
-       
-       
-       ws.on("close",()=>{
-        console.log("Websocket disconnected");
-        removeFromRooms(ws);
-        
-       });
-
-       ws.on("error",(error)=>{
-        console.error("websocket error:",error);
-       });
-    });
+app.use(cors({ origin: "http://localhost:5173", credentials: true }));
 
 
-
-    function broadCasteToRoom (roomId,message){
-        if(rooms.has(roomId)){
-            rooms.get(roomId).forEach((client) => {
-                if(client.readyState === 1){
-                    client.send(message);
-                }
-            });
-        }
-    }
+// Mount routes that frontend expects
+app.use("/api", authRoutes); // provides /api/register and /api/login
+app.use("/api/v1/videocall", videocallRoutes);
 
 
-    function removeFromRooms(ws){
-        rooms.forEach((clients,roomId)=>{
-            clients.delete(ws);
-            if(clients.size === 0){
-                rooms.delete(roomId);
-            }
-        });
-    }
+// Error handler
+app.use((err, req, res, next) => {
+console.error(err);
+const status = err.statusCode || err.status || 500;
+const message = err.message || "Internal Server Error";
+res.status(status).json({ message });
+});
 
 
+// ---------- Socket.IO Setup (auth via handshake.auth.token) ----------
+const io = new SocketIOServer(server, {
+cors: { origin: process.env.CORS_ORIGIN, methods: ["GET", "POST"] }
+});
 
 
-import router from "./routes/videocall.routes.js";
+io.use((socket, next) => {
+try {
+const token = socket.handshake.auth && socket.handshake.auth.token;
+if (!token) return next(new Error("Missing auth token"));
+const payload = jwt.verify(token, process.env.JWT_ACCESS_TOKEN_SECRET);
+socket.user = payload;
+next();
+} catch (err) {
+next(new Error("Unauthorized: invalid token"));
+}
+});
 
 
+io.on("connection", (socket) => {
+console.log("🔌 Socket connected:", socket.id, "user:", socket.user && socket.user.email);
 
-app.use("/api/v1/videocall",router);
 
-
-export {app,server};
+// Relay events exactly as frontend expects
+socket.on("offer", (offer) => {
+socket.broadcast.emit("offer", offer);
+});
+});
+export { app, server };
